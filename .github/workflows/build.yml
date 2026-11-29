@@ -51,9 +51,10 @@ jobs:
           distribution: temurin
           java-version: 17
 
-      # Instala o Android SDK e aceita as licenças (evita "licenses not accepted").
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+      # O runner ubuntu-latest já traz o Android SDK. Só aceitamos as licenças (sem instalar nada,
+      # o que evita o erro "Failed to find package 'tools'" da action setup-android).
+      - name: Accept Android SDK licenses
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
 
       # Gradle 8.9 fixo: mínimo exigido pelo Android Gradle Plugin 8.7.x.
       - name: Set up Gradle
