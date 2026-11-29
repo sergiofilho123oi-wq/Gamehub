@@ -1,0 +1,77 @@
+name: Build APK
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      # Acha a pasta do projeto (onde está o settings.gradle.kts): raiz do repositório ou subpasta (ex.: gamerhub/).
+      - name: Locate project
+        id: proj
+        run: |
+          f=$(find . -maxdepth 3 -name settings.gradle.kts -not -path "*/node_modules/*" | head -n 1)
+          if [ -z "$f" ]; then
+            echo "::error::settings.gradle.kts não encontrado no repositório"
+            exit 1
+          fi
+          dir=$(dirname "$f")
+          echo "dir=$dir" >> "$GITHUB_OUTPUT"
+          echo "Projeto em: $dir"
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      # Instala o Android SDK e aceita as licenças (evita "licenses not accepted").
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      # Gradle 8.9 fixo: mínimo exigido pelo Android Gradle Plugin 8.7.x.
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.9
+
+      - name: Build debug APK
+        working-directory: ${{ steps.proj.outputs.dir }}
+        run: |
+          if [ -f ./gradlew ]; then
+            chmod +x ./gradlew
+            ./gradlew assembleDebug --no-daemon --stacktrace
+          else
+            gradle assembleDebug --no-daemon --stacktrace
+          fi
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: gamerhub-debug-apk
+          path: ${{ steps.proj.outputs.dir }}/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+
+      # Se falhar, o relatório ajuda a achar o erro sem rodar de novo.
+      - name: Upload build reports (on failure)
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gamerhub-build-reports
+          path: ${{ steps.proj.outputs.dir }}/app/build/reports
+          if-no-files-found: ignore
