@@ -21,13 +21,24 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      # Acha a pasta do projeto (onde está o settings.gradle.kts): raiz do repositório ou subpasta (ex.: gamerhub/).
+      # Acha a pasta do projeto (onde está o settings.gradle.kts). Se os arquivos não foram extraídos
+      # e só existe o .zip no repositório (ex.: gamerhub_v5.zip), o workflow extrai o zip sozinho.
       - name: Locate project
         id: proj
         run: |
-          f=$(find . -maxdepth 3 -name settings.gradle.kts -not -path "*/node_modules/*" | head -n 1)
+          f=$(find . -maxdepth 3 -name settings.gradle.kts -not -path "./.git/*" | head -n 1)
           if [ -z "$f" ]; then
-            echo "::error::settings.gradle.kts não encontrado no repositório"
+            z=$(find . -maxdepth 2 -iname "*.zip" -not -path "./.git/*" | head -n 1)
+            if [ -n "$z" ]; then
+              echo "Projeto não encontrado; extraindo $z"
+              mkdir -p _unzipped
+              unzip -q -o "$z" -d _unzipped
+              f=$(find _unzipped -maxdepth 3 -name settings.gradle.kts | head -n 1)
+            fi
+          fi
+          if [ -z "$f" ]; then
+            echo "::error::settings.gradle.kts não encontrado (nem dentro de um .zip) no repositório"
+            ls -la
             exit 1
           fi
           dir=$(dirname "$f")
