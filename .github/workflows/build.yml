@@ -5,13 +5,6 @@ on:
   pull_request:
   workflow_dispatch:
 
-permissions:
-  contents: read
-
-concurrency:
-  group: build-${{ github.ref }}
-  cancel-in-progress: true
-
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -21,96 +14,40 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      # Acha a pasta do projeto (onde está o settings.gradle.kts). Se os arquivos não foram extraídos
-      # e só existe o .zip no repositório (ex.: gamerhub_v5.zip), o workflow extrai o zip sozinho.
-      - name: Locate project
+      # Funciona tanto se você subiu a pasta gamerhub/ inteira quanto só o conteúdo dela.
+      - name: Localizar o projeto
         id: proj
         run: |
-          f=$(find . -maxdepth 3 -name settings.gradle.kts -not -path "./.git/*" | head -n 1)
+          f=$(find . -maxdepth 3 -name settings.gradle.kts | head -n 1)
           if [ -z "$f" ]; then
-            z=$(find . -maxdepth 2 -iname "*.zip" -not -path "./.git/*" | head -n 1)
-            if [ -n "$z" ]; then
-              echo "Projeto não encontrado; extraindo $z"
-              mkdir -p _unzipped
-              unzip -q -o "$z" -d _unzipped
-              f=$(find _unzipped -maxdepth 3 -name settings.gradle.kts | head -n 1)
-            fi
-          fi
-          if [ -z "$f" ]; then
-            echo "::error::settings.gradle.kts não encontrado (nem dentro de um .zip) no repositório"
-            ls -la
+            echo "settings.gradle.kts não encontrado no repositório"
             exit 1
           fi
-          dir=$(dirname "$f")
-          echo "dir=$dir" >> "$GITHUB_OUTPUT"
-          echo "Projeto em: $dir"
+          echo "dir=$(dirname "$f")" >> "$GITHUB_OUTPUT"
+          echo "Projeto em: $(dirname "$f")"
 
-      - name: Set up JDK 17
+      - name: JDK 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: 17
+          java-version: "17"
 
-      # O runner ubuntu-latest já traz o Android SDK. Só aceitamos as licenças (sem instalar nada,
-      # o que evita o erro "Failed to find package 'tools'" da action setup-android).
-      - name: Accept Android SDK licenses
-        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+      - name: Android SDK (aceita as licenças)
+        uses: android-actions/setup-android@v3
 
-      # Gradle 8.9 fixo: mínimo exigido pelo Android Gradle Plugin 8.7.x.
-      - name: Set up Gradle
+      # O zip não traz gradlew; o Gradle 8.9 é o mínimo exigido pelo AGP 8.7.2.
+      - name: Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: 8.9
+          gradle-version: "8.9"
 
-      - name: Build debug APK
+      - name: Compilar APK debug
         working-directory: ${{ steps.proj.outputs.dir }}
-        shell: bash
-        run: |
-          set -o pipefail
-          if [ -f ./gradlew ]; then
-            chmod +x ./gradlew
-            ./gradlew assembleDebug --no-daemon --stacktrace 2>&1 | tee "$GITHUB_WORKSPACE/build.log"
-          else
-            gradle assembleDebug --no-daemon --stacktrace 2>&1 | tee "$GITHUB_WORKSPACE/build.log"
-          fi
+        run: gradle :app:assembleDebug --no-daemon --stacktrace
 
-      # Se o build falhar, mostra os erros de compilação (linhas "e: arquivo:linha ...") no topo da página
-      # da execução e no resumo, para não precisar rolar o log.
-      - name: Show compile errors
-        if: failure()
-        shell: bash
-        run: |
-          if [ -f build.log ]; then
-            grep -E "^e: |error:|FAILED|What went wrong" -A2 build.log | head -n 80 > errors.txt || true
-            echo '### Erros de compilação' >> "$GITHUB_STEP_SUMMARY"
-            echo '```' >> "$GITHUB_STEP_SUMMARY"
-            cat errors.txt >> "$GITHUB_STEP_SUMMARY"
-            echo '```' >> "$GITHUB_STEP_SUMMARY"
-            grep -E "^e: " build.log | sed 's#file://##' | head -n 20 | while IFS= read -r line; do
-              echo "::error::${line}"
-            done
-          fi
-
-      - name: Upload APK
+      - name: Enviar APK
         uses: actions/upload-artifact@v4
         with:
-          name: gamerhub-debug-apk
+          name: NexusHub-debug-apk
           path: ${{ steps.proj.outputs.dir }}/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
-
-      # Se falhar, o relatório ajuda a achar o erro sem rodar de novo.
-      - name: Upload build reports (on failure)
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: gamerhub-build-reports
-          path: ${{ steps.proj.outputs.dir }}/app/build/reports
-          if-no-files-found: ignore
-
-      - name: Upload build log (on failure)
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: gamerhub-build-log
-          path: build.log
-          if-no-files-found: ignore
