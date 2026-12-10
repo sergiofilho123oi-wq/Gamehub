@@ -14,13 +14,25 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      # Funciona tanto se você subiu a pasta gamerhub/ inteira quanto só o conteúdo dela.
+      # Acha o projeto em qualquer pasta. Se você subiu o .zip em vez do conteúdo
+      # extraído, descompacta aqui mesmo. Se ainda assim não achar, lista os arquivos.
       - name: Localizar o projeto
         id: proj
         run: |
-          f=$(find . -maxdepth 3 -name settings.gradle.kts | head -n 1)
+          find_proj() {
+            find . -name settings.gradle.kts -not -path './.git/*' | head -n 1
+          }
+          f=$(find_proj)
           if [ -z "$f" ]; then
-            echo "settings.gradle.kts não encontrado no repositório"
+            for z in $(find . -name '*.zip' -not -path './.git/*'); do
+              echo "Descompactando $z"
+              unzip -q -o "$z" -d "$(dirname "$z")/_unzipped_$(basename "$z" .zip)"
+            done
+            f=$(find_proj)
+          fi
+          if [ -z "$f" ]; then
+            echo "settings.gradle.kts não encontrado. Arquivos do repositório:"
+            find . -not -path './.git/*' -maxdepth 3 | head -n 80
             exit 1
           fi
           echo "dir=$(dirname "$f")" >> "$GITHUB_OUTPUT"
